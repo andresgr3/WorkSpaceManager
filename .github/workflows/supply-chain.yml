@@ -1,0 +1,66 @@
+name: Supply chain
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sbom:
+    name: SBOM (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate SBOM with Syft
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          artifact-name: sbom.cdx.json
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cdx.json
+
+  code-churn:
+    name: Code churn
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compute churn (last 90 days)
+        run: |
+          echo "## Code churn (ultimos 90 dias)" >> "$GITHUB_STEP_SUMMARY"
+          echo '| cambios | lineas +/- | fichero |' >> "$GITHUB_STEP_SUMMARY"
+          echo '|---|---|---|' >> "$GITHUB_STEP_SUMMARY"
+          git log --since='90 days ago' --numstat --pretty=format: \
+            | awk 'NF==3 {add[$3]+=$1; del[$3]+=$2; cnt[$3]++} END {for (f in cnt) printf "%d\t%d\t%s\n", cnt[f], add[f]+del[f], f}' \
+            | sort -rn | head -20 \
+            | awk -F'\t' '{printf "| %s | %s | %s |\n", $1, $2, $3}' >> "$GITHUB_STEP_SUMMARY"
+          git log --since='90 days ago' --numstat --pretty=format: \
+            | awk 'NF==3 {add[$3]+=$1; del[$3]+=$2; cnt[$3]++} END {for (f in cnt) printf "%d,%d,%s\n", cnt[f], add[f]+del[f], f}' \
+            | sort -rn > code-churn.csv
+      - name: Upload churn report
+        uses: actions/upload-artifact@v4
+        with:
+          name: code-churn
+          path: code-churn.csv
