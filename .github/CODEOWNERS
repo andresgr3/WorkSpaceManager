@@ -1,0 +1,12 @@
+# Propiedad por dominio: habilita revision por responsable y trabajo en paralelo.
+# Sustituir los @usuarios por los equipos reales (perfiles del pliego).
+
+/WorkSpaceManager_FullStack/src/Services/Identity/            @identity-team
+/WorkSpaceManager_FullStack/src/Services/BookingService/      @booking-team
+/WorkSpaceManager_FullStack/src/Services/SpaceManagementService/ @space-team
+/WorkSpaceManager_FullStack/src/Services/Audit/              @audit-team
+/WorkSpaceManager_FullStack/src/Services/ApiGateway/        @platform-team
+/WorkSpaceManager_FullStack/src/Shared/                     @platform-team
+/WorkSpaceManager_FullStack/src/WebApp/                     @web-team
+/WorkSpaceManager_FullStack/src/MobileApp/                  @mobile-team
+/.github/                                                   @platform-team
