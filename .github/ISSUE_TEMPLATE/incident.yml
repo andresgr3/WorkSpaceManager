@@ -1,0 +1,42 @@
+name: Incidencia de servicio
+description: Registrar una caida o degradacion del servicio (ticketing para el MTTR de DORA)
+title: "[Incidente] "
+labels: [ incident ]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Este ticket es la fuente del MTTR. El tiempo de recuperacion se calcula
+        como `fecha de cierre - fecha de apertura`, asi que se cierra cuando el
+        servicio vuelve a estar operativo.
+  - type: input
+    id: alerta
+    attributes:
+      label: Hora de la alerta (UTC)
+      description: Momento en que la monitorizacion detecto la caida
+      placeholder: "2026-12-10T08:30:00Z"
+    validations:
+      required: true
+  - type: dropdown
+    id: severidad
+    attributes:
+      label: Severidad
+      options:
+        - Critica
+        - Alta
+        - Media
+        - Baja
+    validations:
+      required: true
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Descripcion del incidente
+      description: Servicio afectado y sintoma observado
+    validations:
+      required: true
+  - type: textarea
+    id: recuperacion
+    attributes:
+      label: Accion de recuperacion y hora de restauracion
+      description: Que se hizo para restaurar y a que hora volvio el servicio
