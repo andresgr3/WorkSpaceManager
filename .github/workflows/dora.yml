@@ -1,0 +1,77 @@
+name: DORA metrics
+
+# Recolector de las cuatro metricas DORA. Lee los despliegues (Deployments API),
+# los commits y las incidencias (GitHub Issues como ticketing) y publica el
+# resultado en el resumen del run. No depende de registros manuales.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1'          # cada lunes 06:00 UTC
+  workflow_run:
+    workflows: [ "Deploy" ]
+    types: [ completed ]
+
+permissions:
+  contents: read
+  deployments: read
+  issues: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      WINDOW_DAYS: '30'
+    steps:
+      - name: Recopilar metricas DORA
+        run: |
+          set -o pipefail
+          since=$(date -u -d "$WINDOW_DAYS days ago" +%Y-%m-%dT%H:%M:%SZ)
+          {
+            echo "## Metricas DORA (ultimos $WINDOW_DAYS dias)"
+            echo "Ventana desde \`$since\`"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # --- Despliegues a produccion ---
+          deps=$(gh api "repos/$REPO/deployments?environment=production&per_page=100" --paginate 2>/dev/null || echo '[]')
+          total=$(echo "$deps" | jq --arg s "$since" '[.[] | select(.created_at >= $s)] | length')
+
+          # --- a) Frecuencia de despliegue ---
+          echo "- **Frecuencia de despliegue**: $total despliegues a produccion en la ventana" >> "$GITHUB_STEP_SUMMARY"
+
+          # --- b) Lead time y estado de cada despliegue ---
+          fail=0; lead_sum=0; lead_n=0
+          for id in $(echo "$deps" | jq -r --arg s "$since" '.[] | select(.created_at >= $s) | .id'); do
+            created=$(echo "$deps" | jq -r ".[] | select(.id==$id) | .created_at")
+            sha=$(echo "$deps" | jq -r ".[] | select(.id==$id) | .sha")
+            state=$(gh api "repos/$REPO/deployments/$id/statuses?per_page=1" --jq '.[0].state // "unknown"' 2>/dev/null || echo unknown)
+            if [ "$state" = "failure" ] || [ "$state" = "error" ]; then fail=$((fail+1)); fi
+            commit_date=$(gh api "repos/$REPO/commits/$sha" --jq '.commit.author.date' 2>/dev/null || echo "")
+            if [ -n "$commit_date" ]; then
+              lt=$(( $(date -u -d "$created" +%s) - $(date -u -d "$commit_date" +%s) ))
+              if [ "$lt" -ge 0 ]; then lead_sum=$((lead_sum+lt)); lead_n=$((lead_n+1)); fi
+            fi
+          done
+
+          if [ "$lead_n" -gt 0 ]; then
+            lt_h=$(( lead_sum / lead_n / 3600 ))
+            echo "- **Lead Time for Changes (medio)**: ${lt_h} h sobre $lead_n despliegues" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- **Lead Time for Changes**: sin datos todavia" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # --- c) Change Failure Rate (fallos + hotfix/rollback) ---
+          rb=$(gh api "repos/$REPO/issues?state=all&labels=rollback&per_page=100" --jq 'length' 2>/dev/null || echo 0)
+          hf=$(gh api "repos/$REPO/issues?state=all&labels=hotfix&per_page=100" --jq 'length' 2>/dev/null || echo 0)
+          failed=$((fail + rb + hf))
+          if [ "$total" -gt 0 ]; then cfr=$(( failed * 100 / total )); else cfr=0; fi
+          echo "- **Change Failure Rate**: ${cfr}% (${failed} de ${total})" >> "$GITHUB_STEP_SUMMARY"
+
+          # --- d) MTTR (incidencias cerradas etiquetadas incident) ---
+          mttr=$(gh api "repos/$REPO/issues?state=closed&labels=incident&per_page=100" \
+            --jq '[.[] | select(.closed_at != null) | ((.closed_at|fromdateiso8601) - (.created_at|fromdateiso8601))] | if length>0 then (add/length) else 0 end' 2>/dev/null || echo 0)
+          mttr_h=$(echo "$mttr" | awk '{printf "%.1f", $1/3600}')
+          echo "- **MTTR**: ${mttr_h} h (incidencias cerradas en ticketing)" >> "$GITHUB_STEP_SUMMARY"
