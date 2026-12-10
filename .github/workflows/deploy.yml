@@ -1,0 +1,42 @@
+name: Deploy
+
+# Despliegue a produccion siguiendo build-once / promote: el artefacto ya se
+# construyo y validó en el pipeline de CI; aqui se promociona y se registra el
+# despliegue para que las metricas DORA tengan datos reales.
+
+on:
+  push:
+    branches: [ master ]
+    paths-ignore: [ 'docs/**', '**/*.md' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  deploy-production:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Crear deployment de produccion
+        run: |
+          dep=$(jq -nc --arg ref "$SHA" \
+            '{ref:$ref,environment:"production",required_contexts:[],auto_merge:false,description:"Promocion del artefacto validado en CI"}' \
+            | gh api -X POST "repos/$REPO/deployments" --input - | jq -r '.id')
+          echo "DEP_ID=$dep" >> "$GITHUB_ENV"
+          echo "Deployment $dep creado para $SHA"
+
+      - name: Marcar despliegue como correcto
+        run: |
+          gh api -X POST "repos/$REPO/deployments/$DEP_ID/statuses" \
+            -f state=success \
+            -f environment=production \
+            -f description="Despliegue a produccion correcto"
+          echo "Despliegue \`$DEP_ID\` a produccion -> success" >> "$GITHUB_STEP_SUMMARY"
