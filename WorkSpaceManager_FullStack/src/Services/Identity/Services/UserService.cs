@@ -36,7 +36,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting user {UserId}", userId);
-            return ApiResponse<UserResponse>.ErrorResponse("Failed to get user", ex.Message);
+            return ApiResponse<UserResponse>.ErrorResponse("Failed to get user");
         }
     }
 
@@ -59,7 +59,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting user by email {Email}", email);
-            return ApiResponse<UserResponse>.ErrorResponse("Failed to get user", ex.Message);
+            return ApiResponse<UserResponse>.ErrorResponse("Failed to get user");
         }
     }
 
@@ -181,7 +181,7 @@ public class UserService : IUserService
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            _logger.LogInformation("User created: {UserId} - {Email}", user.Id, user.Email);
+            _logger.LogInformation("User created: {UserId} - {Email}", user.Id, LogSanitizer.Clean(user.Email));
 
             // Reload with includes
             var result = await GetUserByIdAsync(tenantId, user.Id, cancellationToken);
@@ -190,7 +190,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error creating user");
-            return ApiResponse<UserResponse>.ErrorResponse("Failed to create user", ex.Message);
+            return ApiResponse<UserResponse>.ErrorResponse("Failed to create user");
         }
     }
 
@@ -254,7 +254,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error updating user {UserId}", userId);
-            return ApiResponse<UserResponse>.ErrorResponse("Failed to update user", ex.Message);
+            return ApiResponse<UserResponse>.ErrorResponse("Failed to update user");
         }
     }
 
@@ -282,7 +282,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error deleting user {UserId}", userId);
-            return ApiResponse<bool>.ErrorResponse("Failed to delete user", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to delete user");
         }
     }
 
@@ -328,7 +328,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error assigning role {RoleId} to user {UserId}", request.RoleId, request.UserId);
-            return ApiResponse<bool>.ErrorResponse("Failed to assign role", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to assign role");
         }
     }
 
@@ -356,7 +356,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error revoking role {RoleId} from user {UserId}", request.RoleId, request.UserId);
-            return ApiResponse<bool>.ErrorResponse("Failed to revoke role", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to revoke role");
         }
     }
 

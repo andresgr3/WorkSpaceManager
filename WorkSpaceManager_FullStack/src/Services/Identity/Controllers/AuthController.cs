@@ -56,7 +56,7 @@ public class AuthController : ControllerBase
 
         try
         {
-            _logger.LogInformation("Login attempt for user: {Email}", request.Email);
+            _logger.LogInformation("Login attempt for user: {Email}", LogSanitizer.Clean(request.Email));
 
             // Find user by email (ignoring tenant filter for login)
             var user = await _context.Users
@@ -65,20 +65,20 @@ public class AuthController : ControllerBase
 
             if (user == null)
             {
-                _logger.LogWarning("Login failed: User not found - {Email}", request.Email);
+                _logger.LogWarning("Login failed: User not found - {Email}", LogSanitizer.Clean(request.Email));
                 return Unauthorized(ApiResponse<LoginResponse>.ErrorResponse("Invalid credentials"));
             }
 
             if (!user.IsActive)
             {
-                _logger.LogWarning("Login failed: User is inactive - {Email}", request.Email);
+                _logger.LogWarning("Login failed: User is inactive - {Email}", LogSanitizer.Clean(request.Email));
                 return Unauthorized(ApiResponse<LoginResponse>.ErrorResponse("Account is disabled"));
             }
 
             // Check lockout
             if (user.LockoutEndDate.HasValue && user.LockoutEndDate > DateTime.UtcNow)
             {
-                _logger.LogWarning("Login failed: User is locked out - {Email}", request.Email);
+                _logger.LogWarning("Login failed: User is locked out - {Email}", LogSanitizer.Clean(request.Email));
                 return Unauthorized(ApiResponse<LoginResponse>.ErrorResponse($"Account is locked until {user.LockoutEndDate:g}"));
             }
 
@@ -90,11 +90,11 @@ public class AuthController : ControllerBase
                 if (user.FailedLoginAttempts >= 5)
                 {
                     user.LockoutEndDate = DateTime.UtcNow.AddMinutes(15);
-                    _logger.LogWarning("User locked out due to too many failed attempts: {Email}", request.Email);
+                    _logger.LogWarning("User locked out due to too many failed attempts: {Email}", LogSanitizer.Clean(request.Email));
                 }
                 await _context.SaveChangesAsync(cancellationToken);
 
-                _logger.LogWarning("Login failed: Invalid password - {Email}", request.Email);
+                _logger.LogWarning("Login failed: Invalid password - {Email}", LogSanitizer.Clean(request.Email));
                 return Unauthorized(ApiResponse<LoginResponse>.ErrorResponse("Invalid credentials"));
             }
 
@@ -147,13 +147,13 @@ public class AuthController : ControllerBase
                 }
             };
 
-            _logger.LogInformation("User logged in successfully: {Email}", request.Email);
+            _logger.LogInformation("User logged in successfully: {Email}", LogSanitizer.Clean(request.Email));
 
             return Ok(ApiResponse<LoginResponse>.SuccessResponse(response, "Login successful"));
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error during login for {Email}", request.Email);
+            _logger.LogError(ex, "Error during login for {Email}", LogSanitizer.Clean(request.Email));
             return StatusCode(500, ApiResponse<LoginResponse>.ErrorResponse("An error occurred during login"));
         }
     }
@@ -174,7 +174,7 @@ public class AuthController : ControllerBase
 
         try
         {
-            _logger.LogInformation("Registration attempt for: {Email}", request.Email);
+            _logger.LogInformation("Registration attempt for: {Email}", LogSanitizer.Clean(request.Email));
 
             // Check if email already exists
             var existingUser = await _context.Users
@@ -183,7 +183,7 @@ public class AuthController : ControllerBase
 
             if (existingUser != null)
             {
-                _logger.LogWarning("Registration failed: Email already exists - {Email}", request.Email);
+                _logger.LogWarning("Registration failed: Email already exists - {Email}", LogSanitizer.Clean(request.Email));
                 return BadRequest(ApiResponse<UserInfoResponse>.ErrorResponse("An account with this email already exists"));
             }
 
@@ -241,13 +241,13 @@ public class AuthController : ControllerBase
                 Roles = roles
             };
 
-            _logger.LogInformation("User registered successfully: {Email}", request.Email);
+            _logger.LogInformation("User registered successfully: {Email}", LogSanitizer.Clean(request.Email));
 
             return Ok(ApiResponse<UserInfoResponse>.SuccessResponse(response, "Registration successful"));
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error during registration for {Email}", request.Email);
+            _logger.LogError(ex, "Error during registration for {Email}", LogSanitizer.Clean(request.Email));
             return StatusCode(500, ApiResponse<UserInfoResponse>.ErrorResponse("An error occurred during registration"));
         }
     }

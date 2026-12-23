@@ -37,7 +37,7 @@ public class GroupService : IGroupService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting group {GroupId}", groupId);
-            return ApiResponse<GroupResponse>.ErrorResponse("Failed to get group", ex.Message);
+            return ApiResponse<GroupResponse>.ErrorResponse("Failed to get group");
         }
     }
 
@@ -97,14 +97,14 @@ public class GroupService : IGroupService
             _context.Groups.Add(group);
             await _context.SaveChangesAsync(cancellationToken);
 
-            _logger.LogInformation("Group created: {GroupId} - {GroupName}", group.Id, group.Name);
+            _logger.LogInformation("Group created: {GroupId} - {GroupName}", group.Id, LogSanitizer.Clean(group.Name));
 
             return await GetGroupByIdAsync(tenantId, group.Id, cancellationToken);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error creating group");
-            return ApiResponse<GroupResponse>.ErrorResponse("Failed to create group", ex.Message);
+            return ApiResponse<GroupResponse>.ErrorResponse("Failed to create group");
         }
     }
 
@@ -158,7 +158,7 @@ public class GroupService : IGroupService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error updating group {GroupId}", groupId);
-            return ApiResponse<GroupResponse>.ErrorResponse("Failed to update group", ex.Message);
+            return ApiResponse<GroupResponse>.ErrorResponse("Failed to update group");
         }
     }
 
@@ -192,7 +192,7 @@ public class GroupService : IGroupService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error deleting group {GroupId}", groupId);
-            return ApiResponse<bool>.ErrorResponse("Failed to delete group", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to delete group");
         }
     }
 
@@ -235,7 +235,7 @@ public class GroupService : IGroupService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error adding user {UserId} to group {GroupId}", request.UserId, request.GroupId);
-            return ApiResponse<bool>.ErrorResponse("Failed to add member to group", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to add member to group");
         }
     }
 
@@ -263,7 +263,7 @@ public class GroupService : IGroupService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error removing user {UserId} from group {GroupId}", request.UserId, request.GroupId);
-            return ApiResponse<bool>.ErrorResponse("Failed to remove member from group", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to remove member from group");
         }
     }
 
