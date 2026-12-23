@@ -1,76 +1,74 @@
 # Métricas DORA — WorkSpaceManager
 
-Definición de cómo se obtiene cada una de las cuatro métricas DORA sobre este
-repositorio, apoyándose en los eventos que ya generan GitHub Actions y la API de
-GitHub, más un servicio de ticketing para los incidentes.
+Cómo se obtienen las cuatro métricas DORA en este repositorio. Todo se calcula de forma
+automática a partir de eventos que ya genera el proceso de entrega; no hay registros manuales.
 
-## Modelo de datos (fuentes de eventos)
+- **Colector**: [`.github/scripts/dora.py`](../.github/scripts/dora.py), probado con
+  [`test_dora.py`](../.github/scripts/test_dora.py) y ejecutado por
+  [`dora.yml`](../.github/workflows/dora.yml) tras cada despliegue, cada lunes y bajo demanda.
+- **Salida**: resumen del run, artefacto `dora-metrics` (`dora.json` + `dora.md`) y la issue
+  **DORA dashboard**, que se actualiza en cada ejecución y hace de panel.
+- **Ventana**: últimos 30 días (configurable con `window_days`).
 
-Todas las métricas se derivan de tres fuentes, sin instrumentación manual:
+## Fuentes de eventos
 
-- **GitHub Deployments API**: cada despliegue a producción crea un objeto
-  `deployment` con `environment: production`, el `sha` desplegado y su
-  `created_at`. Los `deployment_status` (`success`, `failure`) marcan el
-  resultado.
-- **GitHub Actions / commits**: marca de tiempo del primer commit de cada cambio
-  y del run que despliega ese `sha`.
-- **Ticketing** (incidencias): cada caída abre un ticket con hora de alerta y hora
-  de restauración.
+| Fuente | Quién la genera | Qué aporta |
+|---|---|---|
+| Deployments API (`environment=production`, `task=promote`) | `deploy.yml` | Cada despliegue, su commit (`sha`) y su estado final (`success` / `failure`) |
+| Historial de git (compare API) | Commits de las PR integradas | Fecha del **primer** commit de cada cambio |
+| Etiquetas `hotfix` / `rollback` en las PR | Quien abre la PR (plantilla de PR) | Correcciones urgentes de un despliegue anterior |
+| Issues con etiqueta `incident` (ticketing) | `deploy.yml` (automático) o la plantilla `incident.yml` | Hora de la alerta y hora de restauración |
 
-## a. Frecuencia de despliegue (Deployment Frequency)
+## a. Frecuencia de despliegue
 
-Número de despliegues con `deployment_status = success` y
-`environment = production` por semana o por mes.
+Número de despliegues a producción con estado `success` en la ventana, y su media por semana.
 
-- **Obtención**: consulta a la Deployments API filtrando por entorno `production`
-  y estado `success`, agrupando por semana/mes según `created_at`.
-- **Origen del evento**: el job de despliegue del pipeline registra un
-  `deployment` por cada liberación a producción; no hay que contar a mano.
+- `deploy.yml` solo se ejecuta cuando la CI de `master` termina en verde y registra **un**
+  deployment por ejecución (`task=promote`). El filtro por `task` excluye otros deployments
+  (por ejemplo, los que GitHub crea automáticamente al usar `environment:` en un job).
 
 ## b. Lead Time for Changes
 
-Tiempo desde el **primer commit** de un cambio hasta que ese código **opera en
-producción**.
+Tiempo desde el **primer commit** de un cambio hasta que **opera en producción**.
 
-- **Obtención**: por cada `sha` desplegado a producción, se toma la fecha del
-  primer commit del conjunto de cambios (primer commit del PR o rama) desde el
-  historial de git, y la fecha del `deployment` de producción de ese `sha`. El
-  lead time es la diferencia entre ambas.
-- **Agregación**: mediana de los lead times de los despliegues del periodo (la
-  mediana evita que un cambio muy antiguo distorsione el valor).
+- Para cada despliegue correcto se toman los commits entre el despliegue correcto anterior y
+  este (`compare/<sha anterior>...<sha>`); el inicio es la fecha del commit más antiguo de ese
+  conjunto. Las PR se integran con *merge commit* para conservar los commits originales.
+- El final es la hora del estado `success` del deployment, es decir, después del smoke test.
+- **Agregación**: mediana en minutos (y media como referencia). La mediana evita que un cambio
+  muy antiguo distorsione el valor.
 
 ## c. Change Failure Rate (CFR)
 
-Porcentaje de despliegues a producción que provocaron un fallo crítico o
-requirieron corrección urgente (hotfix o rollback).
+Porcentaje de despliegues a producción que fallaron o necesitaron una corrección urgente.
 
-- **Mecanismo de registro**: un despliegue se marca como fallido si (1) su
-  `deployment_status` es `failure`, (2) va seguido de un despliegue de
-  **rollback** (etiqueta/entorno `rollback`), o (3) existe un PR o commit de
-  **hotfix** asociado a ese `sha`. El pipeline etiqueta estos casos (`rollback`,
-  `hotfix`) para que queden registrados.
-- **Cálculo**: `despliegues_fallidos / despliegues_totales` del periodo.
+Un despliegue cuenta como fallido si:
+
+1. su estado final es `failure` o `error`: el smoke test falló y `deploy.yml` hizo **rollback
+   automático**; o
+2. el siguiente despliegue contiene una PR con etiqueta **`hotfix`** o **`rollback`**.
+
+**Cálculo**: `fallidos / despliegues terminados` de la ventana.
 
 ## d. Mean Time to Recovery (MTTR)
 
-Tiempo medio desde la **alerta inicial** de una caída hasta la **restauración
-completa** del servicio.
+Tiempo desde la **alerta inicial** hasta la **restauración completa** del servicio.
 
-- **Mecanismo**: la monitorización abre automáticamente un **ticket de
-  incidencia** (servicio de ticketing) con la hora de la alerta; el ticket se
-  cierra, o se registra el despliegue de recuperación, cuando el servicio vuelve
-  a estar operativo.
-- **Cálculo**: media de (`hora_restauración − hora_alerta`) de los incidentes del
-  periodo.
+- **Alerta**: cuando el smoke test de producción falla, `deploy.yml` abre una incidencia
+  (`incident`, `auto-detected`, `rollback`) con la hora de la alerta en el cuerpo. También se
+  pueden abrir a mano con la plantilla `incident.yml`, que pide la hora de la alerta.
+- **Restauración**: el siguiente despliegue verificado cierra automáticamente las incidencias
+  `auto-detected` abiertas. Las incidencias manuales se cierran al restaurar el servicio.
+- **Cálculo**: `fecha de cierre − hora de la alerta` (campo de la plantilla; si falta, la
+  apertura del ticket). Mediana y media en minutos.
 
-## Implementación y cuadro de mando
+## Niveles de rendimiento
 
-Las cuatro métricas se recopilan de forma automática integrando:
+El colector clasifica cada métrica según los umbrales del informe *State of DevOps* (DORA):
 
-- **GitHub** (Deployments API, Actions, commits/PR) como origen de despliegues y
-  cambios.
-- **Servicio de ticketing** (p. ej. incidencias de GitHub o un ticketing en el
-  contenedor) como origen de los incidentes para el MTTR y como soporte de los
-  hotfix/rollback del CFR.
-- Un **recolector** que consulta estas fuentes y publica las cuatro métricas en un
-  panel (dashboard), de modo que el seguimiento no dependa de registros manuales.
+| Métrica | Elite | High | Medium | Low |
+|---|---|---|---|---|
+| Frecuencia | ≥ 7/semana | ≥ 1/semana | ≥ 1/mes | < 1/mes |
+| Lead time | < 1 día | < 1 semana | < 1 mes | ≥ 1 mes |
+| CFR | ≤ 5 % | ≤ 10 % | ≤ 15 % | > 15 % |
+| MTTR | < 1 h | < 1 día | < 1 semana | ≥ 1 semana |
