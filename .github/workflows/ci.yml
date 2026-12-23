@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ master, develop ]
+    branches: [ master ]
     paths-ignore: [ 'docs/**', '**/*.md' ]
   pull_request:
     branches: [ master ]
@@ -11,17 +11,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   DOTNET_VERSION: '8.0.x'
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
 jobs:
-  # Detecta que parte del monorepo ha cambiado para ejecutar solo lo necesario
+  # 1. Deteccion de cambios: decide QUE servicios hay que construir, probar y empaquetar.
   changes:
     runs-on: ubuntu-latest
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
+      services: ${{ steps.matrix.outputs.services }}
       web: ${{ steps.filter.outputs.web }}
       mobile: ${{ steps.filter.outputs.mobile }}
     steps:
@@ -30,29 +34,61 @@ jobs:
         id: filter
         with:
           filters: |
-            backend:
-              - 'WorkSpaceManager_FullStack/src/Services/**'
+            shared:
               - 'WorkSpaceManager_FullStack/src/Shared/**'
               - 'WorkSpaceManager.sln'
+              - 'Dockerfile'
+              - '.github/workflows/ci.yml'
+            ApiGateway:
+              - 'WorkSpaceManager_FullStack/src/Services/ApiGateway/**'
+            BookingService:
+              - 'WorkSpaceManager_FullStack/src/Services/BookingService/**'
+              - 'WorkSpaceManager_FullStack/tests/BookingService.Tests/**'
+            SpaceManagementService:
+              - 'WorkSpaceManager_FullStack/src/Services/SpaceManagementService/**'
+            AuditService:
+              - 'WorkSpaceManager_FullStack/src/Services/Audit/**'
+            IdentityService:
+              - 'WorkSpaceManager_FullStack/src/Services/Identity/**'
             web:
               - 'WorkSpaceManager_FullStack/src/WebApp/**'
             mobile:
               - 'WorkSpaceManager_FullStack/src/MobileApp/**'
+      - name: Matriz de servicios afectados
+        id: matrix
+        env:
+          CHANGES: ${{ steps.filter.outputs.changes }}
+          FORCE_ALL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          all='[
+            {"name":"ApiGateway","path":"WorkSpaceManager_FullStack/src/Services/ApiGateway/ApiGateway.csproj","assembly":"WorkSpaceManager.ApiGateway"},
+            {"name":"BookingService","path":"WorkSpaceManager_FullStack/src/Services/BookingService/BookingService.csproj","assembly":"WorkSpaceManager.BookingService"},
+            {"name":"SpaceManagementService","path":"WorkSpaceManager_FullStack/src/Services/SpaceManagementService/SpaceManagementService.csproj","assembly":"WorkSpaceManager.SpaceManagementService"},
+            {"name":"AuditService","path":"WorkSpaceManager_FullStack/src/Services/Audit/AuditService.csproj","assembly":"WorkSpaceManager.AuditService"},
+            {"name":"IdentityService","path":"WorkSpaceManager_FullStack/src/Services/Identity/IdentityService.csproj","assembly":"WorkSpaceManager.IdentityService"}
+          ]'
+          # Un cambio en Shared afecta a todos los servicios; si no, solo a los que han cambiado.
+          if [ "$FORCE_ALL" = "true" ] || jq -e 'index("shared")' <<<"$CHANGES" >/dev/null; then
+            sel=$(jq -c . <<<"$all")
+          else
+            sel=$(jq -c --argjson c "$CHANGES" '[.[] | select(.name as $n | $c | index($n))]' <<<"$all")
+          fi
+          echo "services=$sel" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Deteccion de cambios"
+            echo "- Filtros activados: \`$CHANGES\`"
+            echo "- Servicios a construir: **$(jq -r 'map(.name) | if length == 0 then "ninguno" else join(", ") end' <<<"$sel")**"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-  # Build y pruebas AISLADAS por microservicio (.NET)
+  # 2. Build + pruebas unitarias y de integracion AISLADAS por microservicio.
   build-test:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        service:
-          - { name: ApiGateway, path: WorkSpaceManager_FullStack/src/Services/ApiGateway/ApiGateway.csproj }
-          - { name: BookingService, path: WorkSpaceManager_FullStack/src/Services/BookingService/BookingService.csproj }
-          - { name: SpaceManagementService, path: WorkSpaceManager_FullStack/src/Services/SpaceManagementService/SpaceManagementService.csproj }
-          - { name: AuditService, path: WorkSpaceManager_FullStack/src/Services/Audit/AuditService.csproj }
-          - { name: IdentityService, path: WorkSpaceManager_FullStack/src/Services/Identity/IdentityService.csproj }
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
     name: build-test (${{ matrix.service.name }})
     steps:
       - uses: actions/checkout@v4
@@ -63,22 +99,32 @@ jobs:
         run: dotnet restore "${{ matrix.service.path }}"
       - name: Build (Release)
         run: dotnet build "${{ matrix.service.path }}" --configuration Release --no-restore
-      - name: Unit & integration tests (isolated)
+      - name: Unit & integration tests (aislados)
         run: |
-          dir=$(dirname "${{ matrix.service.path }}")
-          mapfile -t tests < <(find "$dir" -iname '*Tests*.csproj' -o -iname '*.Tests.csproj' 2>/dev/null)
-          if [ ${#tests[@]} -eq 0 ]; then
-            echo "No hay proyecto de pruebas para ${{ matrix.service.name }} todavia." | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            for t in "${tests[@]}"; do
-              dotnet test "$t" --configuration Release --logger "trx;LogFileName=${{ matrix.service.name }}.trx"
-            done
+          tests="WorkSpaceManager_FullStack/tests/${{ matrix.service.name }}.Tests"
+          if [ ! -d "$tests" ]; then
+            echo "::warning title=Sin pruebas::${{ matrix.service.name }} no tiene proyecto de pruebas todavia"
+            echo "${{ matrix.service.name }}: sin proyecto de pruebas (deuda tecnica registrada)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          dotnet test "$tests" --configuration Release \
+            --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
+            --collect "XPlat Code Coverage" --results-directory TestResults
+          trx=$(find TestResults -name results.trx | head -1)
+          total=$(grep -o 'total="[0-9]*"' "$trx" | head -1 | tr -dc 0-9)
+          passed=$(grep -o 'passed="[0-9]*"' "$trx" | head -1 | tr -dc 0-9)
+          cov=$(find TestResults -name coverage.cobertura.xml | head -1 | xargs grep -o 'line-rate="[0-9.]*"' | head -1 | tr -dc 0-9.)
+          echo "${{ matrix.service.name }}: **$passed/$total** pruebas correctas, cobertura de lineas $(awk "BEGIN{printf \"%.1f\", $cov*100}")%" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('TestResults/**') != ''
+        with:
+          name: test-results-${{ matrix.service.name }}
+          path: TestResults
 
-  # Control de calidad y clean code
+  # 3. Control de calidad / clean code: formato y estilo del codigo (gate bloqueante).
   quality:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,7 +136,101 @@ jobs:
       - name: Clean code (formato y estilo)
         run: dotnet format WorkSpaceManager.sln --verify-no-changes --severity warn
 
-  # Lint del frontend web
+  # 4. Calidad en SaaS: SonarCloud (code smells, duplicados, complejidad, cobertura).
+  #    Se activa al definir el secreto SONAR_TOKEN en el repositorio.
+  sonarcloud:
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_ORG: ${{ vars.SONAR_ORG || github.repository_owner }}
+      SONAR_PROJECT: ${{ vars.SONAR_PROJECT_KEY || format('{0}_{1}', github.repository_owner, github.event.repository.name) }}
+    steps:
+      - name: Comprobar configuracion
+        if: env.SONAR_TOKEN == ''
+        run: echo "::notice title=SonarCloud::Falta el secreto SONAR_TOKEN; analisis omitido."
+      - uses: actions/checkout@v4
+        if: env.SONAR_TOKEN != ''
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        if: env.SONAR_TOKEN != ''
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Analisis SonarCloud
+        if: env.SONAR_TOKEN != ''
+        run: |
+          dotnet tool install --global dotnet-sonarscanner
+          dotnet sonarscanner begin /k:"$SONAR_PROJECT" /o:"$SONAR_ORG" \
+            /d:sonar.host.url="https://sonarcloud.io" /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml"
+          dotnet build WorkSpaceManager.sln --configuration Release
+          dotnet test WorkSpaceManager.sln --configuration Release --no-build \
+            --collect "XPlat Code Coverage;Format=opencover"
+          dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+          echo "Analisis publicado en https://sonarcloud.io/project/overview?id=$SONAR_PROJECT" >> "$GITHUB_STEP_SUMMARY"
+
+  # 5. Contenedor: build ONCE de la imagen de cada servicio afectado. En master se
+  #    publica en GHCR con la etiqueta sha-<commit>; deploy.yml la promociona sin recompilar.
+  docker:
+    needs: [ changes, build-test, quality ]
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    name: docker (${{ matrix.service.name }})
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nombre de la imagen
+        run: |
+          name=$(echo "${{ matrix.service.name }}" | tr '[:upper:]' '[:lower:]')
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wsm-$name" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build (y push en master)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          build-args: |
+            PROJECT=${{ matrix.service.path }}
+            ASSEMBLY=${{ matrix.service.assembly }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          sbom: ${{ env.PUBLISH == 'true' }}
+          provenance: ${{ env.PUBLISH == 'true' && 'mode=max' || 'false' }}
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
+      - name: Manifiesto de release
+        if: env.PUBLISH == 'true'
+        run: |
+          mkdir -p manifest
+          jq -n --arg s "${{ matrix.service.name }}" --arg i "$IMAGE" --arg d "${{ steps.build.outputs.digest }}" \
+            '{service:$s, image:$i, digest:$d}' > "manifest/${{ matrix.service.name }}.json"
+          echo "Imagen publicada: \`$IMAGE:sha-${{ github.sha }}\` (${{ steps.build.outputs.digest }})" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: env.PUBLISH == 'true'
+        with:
+          name: image-${{ matrix.service.name }}
+          path: manifest/
+
+  # 6. Lint de los frontends, solo si cambian.
   web-lint:
     needs: changes
     if: needs.changes.outputs.web == 'true'
@@ -105,3 +245,29 @@ jobs:
           node-version: '20'
       - run: npm ci || npm install
       - run: npm run lint --if-present
+
+  mobile-lint:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: WorkSpaceManager_FullStack/src/MobileApp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci || npm install
+      - run: npm run lint --if-present
+
+  # 7. Check unico para la proteccion de rama: falla si algun job ha fallado.
+  ci-ok:
+    if: always()
+    needs: [ changes, build-test, quality, sonarcloud, docker, web-lint, mobile-lint ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resultado global
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - run: echo "CI correcta"
