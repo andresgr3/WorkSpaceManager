@@ -40,9 +40,9 @@ jobs:
           .github/scripts/sbom.sh . sbom.cdx.json "${{ steps.syft.outputs.cmd }}"
           {
             echo "## SBOM (CycloneDX)"
-            echo "| Ecosistema | Componentes |"
+            echo "| Ecosistema | Paquetes unicos |"
             echo "|---|---|"
-            jq -r '[.components[] | select(.purl) | .purl | split("/")[0] | sub("pkg:"; "")]
+            jq -r '[.components[] | select(.purl) | .purl] | unique | map(split("/")[0] | sub("pkg:"; ""))
                    | group_by(.) | .[] | "| \(.[0]) | \(length) |"' sbom.cdx.json
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

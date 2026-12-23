@@ -3,6 +3,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 ARG PROJECT
 WORKDIR /src
+COPY Directory.Build.props ./
 COPY WorkSpaceManager_FullStack/src/ WorkSpaceManager_FullStack/src/
 RUN dotnet publish "$PROJECT" -c Release -o /app /p:UseAppHost=false
 

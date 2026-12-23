@@ -4,8 +4,9 @@
 set -euo pipefail
 src=$1 out=$2 syft=$3
 
-# NuGet: syft lee los *.deps.json que genera la compilacion (dependencias directas y transitivas).
-dotnet build "$src/WorkSpaceManager.sln" -c Release -v q -nologo >/dev/null
+# NuGet: syft lee los packages.lock.json (paquetes directos y transitivos exactos). Se fuerza el
+# lockfile por si el checkout es anterior a Directory.Build.props.
+dotnet restore "$src/WorkSpaceManager.sln" -p:RestorePackagesWithLockFile=true -v q >/dev/null
 
 # npm: los frontends no versionan package-lock.json; se resuelve sin instalar nada.
 for app in WebApp MobileApp; do

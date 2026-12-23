@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Lockfiles de NuGet: restauraciones reproducibles y SBOM exacto (directas + transitivas). -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+</Project>
