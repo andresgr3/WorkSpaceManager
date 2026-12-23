@@ -1,42 +1,148 @@
 name: Deploy
 
-# Despliegue a produccion siguiendo build-once / promote: el artefacto ya se
-# construyo y validó en el pipeline de CI; aqui se promociona y se registra el
-# despliegue para que las metricas DORA tengan datos reales.
+# Despliegue continuo a produccion (build once / promote):
+#   1. Solo se ejecuta cuando la CI de master termina en VERDE.
+#   2. Promociona las imagenes ya construidas por la CI (sha-<commit> -> production), sin recompilar.
+#   3. Smoke test de la imagen de produccion (BookingService + SQL Server real).
+#   4. Si falla: rollback automatico a la version anterior y apertura de un ticket de incidencia.
+#   5. Si va bien: cierra las incidencias detectadas automaticamente (restauracion del servicio).
+# Cada ejecucion registra un deployment (task=promote) en la Deployments API: fuente de las DORA.
 
 on:
-  push:
+  workflow_run:
+    workflows: [ "CI" ]
+    types: [ completed ]
     branches: [ master ]
-    paths-ignore: [ 'docs/**', '**/*.md' ]
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: 'Inyeccion de fallo controlada: el smoke test falla para probar rollback, ticketing y MTTR'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   deployments: write
+  packages: write
+  issues: write
+  actions: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   deploy-production:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
-    environment: production
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      SHA: ${{ github.sha }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      CI_RUN: ${{ github.event.workflow_run.id }}
+      SIMULATE: ${{ inputs.simulate_failure || false }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Crear deployment de produccion
+      - name: Registrar deployment de produccion
         run: |
-          dep=$(jq -nc --arg ref "$SHA" \
-            '{ref:$ref,environment:"production",required_contexts:[],auto_merge:false,description:"Promocion del artefacto validado en CI"}' \
-            | gh api -X POST "repos/$REPO/deployments" --input - | jq -r '.id')
+          dep=$(jq -nc --arg ref "$SHA" '{ref:$ref, task:"promote", environment:"production",
+                 production_environment:true, required_contexts:[], auto_merge:false,
+                 description:"Promocion de las imagenes validadas en CI"}' \
+                | gh api -X POST "repos/$REPO/deployments" --input - --jq '.id')
           echo "DEP_ID=$dep" >> "$GITHUB_ENV"
-          echo "Deployment $dep creado para $SHA"
+          gh api -X POST "repos/$REPO/deployments/$dep/statuses" -f state=in_progress -f log_url="$RUN_URL" >/dev/null
+          echo "## Despliegue \`$dep\` del commit \`${SHA:0:7}\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Marcar despliegue como correcto
+      - name: Descargar el manifiesto de imagenes de la CI
+        if: env.CI_RUN != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: image-*
+          merge-multiple: true
+          path: manifest
+          run-id: ${{ env.CI_RUN }}
+          github-token: ${{ github.token }}
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promocionar imagenes (sin recompilar)
         run: |
-          gh api -X POST "repos/$REPO/deployments/$DEP_ID/statuses" \
-            -f state=success \
-            -f environment=production \
-            -f description="Despliegue a produccion correcto"
-          echo "Despliegue \`$DEP_ID\` a produccion -> success" >> "$GITHUB_STEP_SUMMARY"
+          shopt -s nullglob
+          : > promoted.txt
+          for f in manifest/*.json; do
+            svc=$(jq -r .service "$f"); img=$(jq -r .image "$f")
+            # Se guarda la version actual como 'previous' para poder hacer rollback.
+            docker buildx imagetools create -t "$img:previous" "$img:production" 2>/dev/null \
+              || echo "Primer despliegue de $svc"
+            docker buildx imagetools create -t "$img:production" "$img:sha-$SHA"
+            echo "$img" >> promoted.txt
+            echo "- $svc: \`sha-${SHA:0:7}\` -> \`production\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+          [ -s promoted.txt ] || echo "- Sin imagenes nuevas: se verifica la version actual de produccion" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test en produccion (BookingService + SQL Server)
+        id: smoke
+        run: |
+          img="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wsm-bookingservice:production"
+          pw="Smk$(openssl rand -hex 12)!"
+          docker network create smoke
+          docker run -d --name sql --network smoke -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$pw" \
+            mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do
+            docker logs sql 2>&1 | grep -q "ready for client connections" && break; sleep 2
+          done
+          docker run -d --name app --network smoke -p 8080:8080 \
+            -e ConnectionStrings__DefaultConnection="Server=sql;Database=WorkSpaceManager;User Id=sa;Password=$pw;TrustServerCertificate=True;" \
+            "$img"
+          path=/health
+          [ "$SIMULATE" = "true" ] && path=/health/fallo-simulado
+          code=000
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080$path" || true)
+            [ "$code" = "200" ] && break; sleep 2
+          done
+          docker logs app 2>&1 | tail -15
+          echo "- Smoke test \`GET $path\` -> **$code**" >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = "200" ] || { echo "::error title=Smoke test::$path devolvio $code"; exit 1; }
+
+      - name: Rollback automatico
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: |
+          while read -r img; do
+            docker buildx imagetools create -t "$img:production" "$img:previous" \
+              && echo "- Rollback: \`$img:production\` <- \`previous\`" >> "$GITHUB_STEP_SUMMARY"
+          done < promoted.txt
+          [ -s promoted.txt ] || echo "- Rollback: no habia imagenes nuevas que revertir" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Estado final del deployment
+        if: always()
+        run: |
+          state=$([ "${{ job.status }}" = "success" ] && echo success || echo failure)
+          gh api -X POST "repos/$REPO/deployments/$DEP_ID/statuses" -f state="$state" \
+            -f environment=production -f log_url="$RUN_URL" -f description="Despliegue $state" >/dev/null
+          echo "- Estado registrado en la Deployments API: **$state**" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Ticketing - abrir incidencia
+        if: failure()
+        run: |
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          body=$(printf '### Hora de la alerta (UTC)\n\n%s\n\n### Severidad\n\nCritica\n\n### Descripcion del incidente\n\nEl smoke test del despliegue %s (commit %s) ha fallado. Se ha ejecutado rollback automatico.\n\nEjecucion: %s\n' "$now" "$DEP_ID" "${SHA:0:7}" "$RUN_URL")
+          url=$(gh issue create --repo "$REPO" --title "[Incidente] Fallo en el despliegue a produccion (${SHA:0:7})" \
+            --label incident --label auto-detected --label rollback --body "$body")
+          echo "- Incidencia abierta automaticamente: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Ticketing - cerrar incidencias restauradas
+        if: success()
+        run: |
+          for n in $(gh issue list --repo "$REPO" --label incident --label auto-detected --state open --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$REPO" \
+              --comment "Servicio restaurado: despliegue $DEP_ID (${SHA:0:7}) verificado a las $(date -u +%Y-%m-%dT%H:%M:%SZ). $RUN_URL"
+            echo "- Incidencia #$n cerrada (servicio restaurado)" >> "$GITHUB_STEP_SUMMARY"
+          done
