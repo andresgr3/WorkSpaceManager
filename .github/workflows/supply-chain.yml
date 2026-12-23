@@ -11,6 +11,7 @@ permissions:
   contents: read
 
 jobs:
+  # Revision de secretos en todo el historial (falla si encuentra credenciales).
   secrets:
     name: Secret scanning
     runs-on: ubuntu-latest
@@ -23,23 +24,76 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # SBOM CycloneDX del repositorio completo (NuGet + npm + Actions).
   sbom:
     name: SBOM (CycloneDX)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Generate SBOM with Syft
-        uses: anchore/sbom-action@v0
+      - uses: actions/setup-dotnet@v4
         with:
-          path: .
-          format: cyclonedx-json
-          artifact-name: sbom.cdx.json
-      - name: Upload SBOM
-        uses: actions/upload-artifact@v4
+          dotnet-version: '8.0.x'
+      - uses: anchore/sbom-action/download-syft@v0
+        id: syft
+      - name: Generar SBOM
+        run: |
+          .github/scripts/sbom.sh . sbom.cdx.json "${{ steps.syft.outputs.cmd }}"
+          {
+            echo "## SBOM (CycloneDX)"
+            echo "| Ecosistema | Componentes |"
+            echo "|---|---|"
+            jq -r '[.components[] | select(.purl) | .purl | split("/")[0] | sub("pkg:"; "")]
+                   | group_by(.) | .[] | "| \(.[0]) | \(length) |"' sbom.cdx.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
         with:
           name: sbom
           path: sbom.cdx.json
 
+  # Deteccion de cambios en dependencias: compara el SBOM de la rama base con el de la PR.
+  sbom-diff:
+    name: Cambios de dependencias (SBOM diff)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: anchore/sbom-action/download-syft@v0
+        id: syft
+      - name: Comparar SBOM base vs PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for side in base head; do
+            head/.github/scripts/sbom.sh "$side" "$side.cdx.json" "${{ steps.syft.outputs.cmd }}"
+            jq -r '.components[] | select(.purl) | .purl | select(startswith("pkg:nuget") or startswith("pkg:npm"))' \
+              "$side.cdx.json" | sort -u > "$side.txt"
+          done
+          comm -13 base.txt head.txt > added.txt
+          comm -23 base.txt head.txt > removed.txt
+          {
+            echo "## Cambios de dependencias detectados (SBOM)"
+            echo "- Anadidas: **$(wc -l < added.txt)** · Eliminadas: **$(wc -l < removed.txt)**"
+            if [ -s added.txt ]; then echo ""; echo "**Anadidas**"; sed 's/^/- `/; s/$/`/' added.txt | head -50; fi
+            if [ -s removed.txt ]; then echo ""; echo "**Eliminadas**"; sed 's/^/- `/; s/$/`/' removed.txt | head -50; fi
+          } > diff.md
+          cat diff.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -s added.txt ] || [ -s removed.txt ]; then
+            gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file diff.md
+          fi
+
+  # Code churn: rotacion de codigo de los ultimos 90 dias.
   code-churn:
     name: Code churn
     runs-on: ubuntu-latest

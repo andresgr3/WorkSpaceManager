@@ -1,0 +1,42 @@
+name: Release
+
+# Versionado semantico por componente. Al publicar un tag <servicio>-vX.Y.Z
+# (p. ej. bookingservice-v1.0.0) se etiqueta la imagen que esta en produccion con esa
+# version (sin recompilar) y se crea la GitHub Release con las notas generadas a partir
+# de los commits/PR desde la version anterior del mismo componente.
+
+on:
+  push:
+    tags: [ '*-v[0-9]+.[0-9]+.[0-9]+' ]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Etiquetar imagen con la version
+        run: |
+          svc=${TAG%-v*}; version=${TAG##*-v}
+          img="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wsm-$svc"
+          docker buildx imagetools create -t "$img:$version" "$img:sha-$GITHUB_SHA" 2>/dev/null \
+            || docker buildx imagetools create -t "$img:$version" "$img:production"
+          echo "Imagen \`$img:$version\` publicada" >> "$GITHUB_STEP_SUMMARY"
+      - name: Crear GitHub Release
+        run: |
+          svc=${TAG%-v*}
+          prev=$(git tag --list "$svc-v*" --sort=-v:refname | grep -vx "$TAG" | head -1 || true)
+          gh release create "$TAG" --title "$TAG" --generate-notes ${prev:+--notes-start-tag "$prev"}
