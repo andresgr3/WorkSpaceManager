@@ -157,6 +157,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.Logger.LogInformation("BookingService {Version} listo",
+    typeof(Program).Assembly.GetName().Version);
+
 app.Run();
 
 // Expone Program a WebApplicationFactory en las pruebas de integracion
