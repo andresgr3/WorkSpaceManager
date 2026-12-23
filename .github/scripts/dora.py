@@ -173,8 +173,9 @@ def render(window, freq, lt, cfr, rec, lvl, deploys, incidents):
     out += ["", "### Despliegues a produccion", "", "| Fecha (UTC) | Commit | Estado | Lead time | Hotfix posterior |",
             "|---|---|---|---|---|"]
     for d in deploys:
-        lt_d = minutes_between(d["first_commit_at"], d["finished_at"]) if d["first_commit_at"] else None
-        out.append(f"| {d['created_at']} | `{d['sha'][:7]}` | {d['state']} | {fmt_minutes(lt_d)} | "
+        ok = d["state"] == "success" and d["first_commit_at"]
+        lt_d = fmt_minutes(minutes_between(d["first_commit_at"], d["finished_at"])) if ok else "-"
+        out.append(f"| {d['created_at']} | `{d['sha'][:7]}` | {d['state']} | {lt_d} | "
                    f"{'si' if d.get('hotfixed') else 'no'} |")
     out += ["", "### Incidencias (ticketing)", "", "| Ticket | Alerta | Restauracion | Duracion |", "|---|---|---|---|"]
     for i in incidents:

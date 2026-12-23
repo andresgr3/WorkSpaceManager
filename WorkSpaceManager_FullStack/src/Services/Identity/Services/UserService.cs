@@ -58,7 +58,7 @@ public class UserService : IUserService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error getting user by email {Email}", email);
+            _logger.LogError(ex, "Error getting user by email");
             return ApiResponse<UserResponse>.ErrorResponse("Failed to get user");
         }
     }

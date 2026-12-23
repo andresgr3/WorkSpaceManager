@@ -1,5 +1,20 @@
 # WorkSpaceManager
 
+[![CI](https://github.com/andresgr3/WorkSpaceManager/actions/workflows/ci.yml/badge.svg)](https://github.com/andresgr3/WorkSpaceManager/actions/workflows/ci.yml)
+[![Deploy](https://github.com/andresgr3/WorkSpaceManager/actions/workflows/deploy.yml/badge.svg)](https://github.com/andresgr3/WorkSpaceManager/actions/workflows/deploy.yml)
+[![Supply chain](https://github.com/andresgr3/WorkSpaceManager/actions/workflows/supply-chain.yml/badge.svg)](https://github.com/andresgr3/WorkSpaceManager/actions/workflows/supply-chain.yml)
+[![SAST](https://github.com/andresgr3/WorkSpaceManager/actions/workflows/code-analysis.yml/badge.svg)](https://github.com/andresgr3/WorkSpaceManager/actions/workflows/code-analysis.yml)
+
+> **POC de entrega de software y monitorización (GPI-II).** Fork de `famel/WorkSpaceManager`
+> reorganizado con CI por servicio, contenedores (GHCR), despliegue continuo con rollback,
+> ticketing automático y métricas DORA.
+>
+> | Pieza | Dónde |
+> |---|---|
+> | Organización y versiones | [docs/REORGANIZACION.md](docs/REORGANIZACION.md) |
+> | Métricas DORA | [docs/DORA.md](docs/DORA.md) · panel: issue **DORA dashboard** |
+> | Pipelines | [.github/workflows](.github/workflows) (`ci`, `code-analysis`, `supply-chain`, `deploy`, `dora`, `release`) |
+
 A production-ready workspace booking and management system built with .NET 8 microservices architecture.
 
 ## 🏗️ Architecture
