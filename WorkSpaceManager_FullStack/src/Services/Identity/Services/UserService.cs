@@ -36,7 +36,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting user {UserId}", userId);
-            return ApiResponse<UserResponse>.ErrorResponse("Failed to get user", ex.Message);
+            return ApiResponse<UserResponse>.ErrorResponse("Failed to get user");
         }
     }
 
@@ -59,7 +59,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting user by email {Email}", email);
-            return ApiResponse<UserResponse>.ErrorResponse("Failed to get user", ex.Message);
+            return ApiResponse<UserResponse>.ErrorResponse("Failed to get user");
         }
     }
 
@@ -76,7 +76,7 @@ public class UserService : IUserService
             if (!string.IsNullOrWhiteSpace(request.SearchTerm))
             {
                 var term = request.SearchTerm.ToLower();
-                query = query.Where(u => 
+                query = query.Where(u =>
                     u.FirstName.ToLower().Contains(term) ||
                     u.LastName.ToLower().Contains(term) ||
                     u.Email.ToLower().Contains(term) ||
@@ -134,8 +134,8 @@ public class UserService : IUserService
                 FirstName = request.FirstName,
                 LastName = request.LastName,
                 Email = request.Email,
-                PasswordHash = !string.IsNullOrEmpty(request.Password) 
-                    ? BCrypt.Net.BCrypt.HashPassword(request.Password) 
+                PasswordHash = !string.IsNullOrEmpty(request.Password)
+                    ? BCrypt.Net.BCrypt.HashPassword(request.Password)
                     : null,
                 Department = request.Department,
                 JobTitle = request.JobTitle,
@@ -181,7 +181,7 @@ public class UserService : IUserService
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            _logger.LogInformation("User created: {UserId} - {Email}", user.Id, user.Email);
+            _logger.LogInformation("User created: {UserId} - {Email}", user.Id, LogSanitizer.Clean(user.Email));
 
             // Reload with includes
             var result = await GetUserByIdAsync(tenantId, user.Id, cancellationToken);
@@ -190,7 +190,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error creating user");
-            return ApiResponse<UserResponse>.ErrorResponse("Failed to create user", ex.Message);
+            return ApiResponse<UserResponse>.ErrorResponse("Failed to create user");
         }
     }
 
@@ -209,10 +209,10 @@ public class UserService : IUserService
             // Update fields if provided
             if (!string.IsNullOrEmpty(request.FirstName))
                 user.FirstName = request.FirstName;
-            
+
             if (!string.IsNullOrEmpty(request.LastName))
                 user.LastName = request.LastName;
-            
+
             if (!string.IsNullOrEmpty(request.Email))
             {
                 // Check if email is already taken
@@ -227,19 +227,19 @@ public class UserService : IUserService
 
             if (request.Department != null)
                 user.Department = request.Department;
-            
+
             if (request.JobTitle != null)
                 user.JobTitle = request.JobTitle;
-            
+
             if (request.PhoneNumber != null)
                 user.PhoneNumber = request.PhoneNumber;
-            
+
             if (request.ManagerId.HasValue)
                 user.ManagerId = request.ManagerId;
-            
+
             if (!string.IsNullOrEmpty(request.PreferredLanguage))
                 user.PreferredLanguage = request.PreferredLanguage;
-            
+
             if (request.IsActive.HasValue)
                 user.IsActive = request.IsActive.Value;
 
@@ -254,7 +254,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error updating user {UserId}", userId);
-            return ApiResponse<UserResponse>.ErrorResponse("Failed to update user", ex.Message);
+            return ApiResponse<UserResponse>.ErrorResponse("Failed to update user");
         }
     }
 
@@ -282,7 +282,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error deleting user {UserId}", userId);
-            return ApiResponse<bool>.ErrorResponse("Failed to delete user", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to delete user");
         }
     }
 
@@ -300,7 +300,7 @@ public class UserService : IUserService
                 {
                     return ApiResponse<bool>.ErrorResponse("Role is already assigned to user");
                 }
-                
+
                 // Reactivate existing assignment
                 existingAssignment.IsActive = true;
                 existingAssignment.ExpiresAt = request.ExpiresAt;
@@ -328,7 +328,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error assigning role {RoleId} to user {UserId}", request.RoleId, request.UserId);
-            return ApiResponse<bool>.ErrorResponse("Failed to assign role", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to assign role");
         }
     }
 
@@ -356,7 +356,7 @@ public class UserService : IUserService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error revoking role {RoleId} from user {UserId}", request.RoleId, request.UserId);
-            return ApiResponse<bool>.ErrorResponse("Failed to revoke role", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to revoke role");
         }
     }
 

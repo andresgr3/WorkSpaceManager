@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -67,7 +68,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         options.Authority = $"{keycloakAuthority}/realms/{keycloakRealm}";
         options.Audience = builder.Configuration["Keycloak:Audience"];
         options.RequireHttpsMetadata = false; // Set to true in production
-        
+
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -138,6 +139,8 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.MapHealthChecks("/health");
+// Liveness: el proceso responde aunque la BD no este disponible (smoke test del contenedor)
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 
 // Database migration
 using (var scope = app.Services.CreateScope())
@@ -155,3 +158,6 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+// Expone Program a WebApplicationFactory en las pruebas de integracion
+public partial class Program { }

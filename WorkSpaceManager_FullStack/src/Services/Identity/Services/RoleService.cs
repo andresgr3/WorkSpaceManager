@@ -36,7 +36,7 @@ public class RoleService : IRoleService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting role {RoleId}", roleId);
-            return ApiResponse<RoleResponse>.ErrorResponse("Failed to get role", ex.Message);
+            return ApiResponse<RoleResponse>.ErrorResponse("Failed to get role");
         }
     }
 
@@ -112,14 +112,14 @@ public class RoleService : IRoleService
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            _logger.LogInformation("Role created: {RoleId} - {RoleName}", role.Id, role.Name);
+            _logger.LogInformation("Role created: {RoleId} - {RoleName}", role.Id, LogSanitizer.Clean(role.Name));
 
             return await GetRoleByIdAsync(tenantId, role.Id, cancellationToken);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error creating role");
-            return ApiResponse<RoleResponse>.ErrorResponse("Failed to create role", ex.Message);
+            return ApiResponse<RoleResponse>.ErrorResponse("Failed to create role");
         }
     }
 
@@ -169,7 +169,7 @@ public class RoleService : IRoleService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error updating role {RoleId}", roleId);
-            return ApiResponse<RoleResponse>.ErrorResponse("Failed to update role", ex.Message);
+            return ApiResponse<RoleResponse>.ErrorResponse("Failed to update role");
         }
     }
 
@@ -202,7 +202,7 @@ public class RoleService : IRoleService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error deleting role {RoleId}", roleId);
-            return ApiResponse<bool>.ErrorResponse("Failed to delete role", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to delete role");
         }
     }
 
@@ -243,7 +243,7 @@ public class RoleService : IRoleService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error adding permission {PermissionId} to role {RoleId}", permissionId, roleId);
-            return ApiResponse<bool>.ErrorResponse("Failed to add permission to role", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to add permission to role");
         }
     }
 
@@ -271,7 +271,7 @@ public class RoleService : IRoleService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error removing permission {PermissionId} from role {RoleId}", permissionId, roleId);
-            return ApiResponse<bool>.ErrorResponse("Failed to remove permission from role", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to remove permission from role");
         }
     }
 

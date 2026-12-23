@@ -1,12 +1,16 @@
-# Propiedad por dominio: habilita revision por responsable y trabajo en paralelo.
-# Sustituir los @usuarios por los equipos reales (perfiles del pliego).
+# Propiedad por dominio: cada entregable tiene responsable y sus PR exigen su revision
+# (la proteccion de master marca "Require review from Code Owners").
+# En esta POC hay un unico mantenedor; en la organizacion real cada linea apunta a su
+# equipo (@org/identity-team, @org/booking-team, ...) sin cambiar la estructura.
 
-/WorkSpaceManager_FullStack/src/Services/Identity/            @identity-team
-/WorkSpaceManager_FullStack/src/Services/BookingService/      @booking-team
-/WorkSpaceManager_FullStack/src/Services/SpaceManagementService/ @space-team
-/WorkSpaceManager_FullStack/src/Services/Audit/              @audit-team
-/WorkSpaceManager_FullStack/src/Services/ApiGateway/        @platform-team
-/WorkSpaceManager_FullStack/src/Shared/                     @platform-team
-/WorkSpaceManager_FullStack/src/WebApp/                     @web-team
-/WorkSpaceManager_FullStack/src/MobileApp/                  @mobile-team
-/.github/                                                   @platform-team
+/WorkSpaceManager_FullStack/src/Services/Identity/                @andresgr3
+/WorkSpaceManager_FullStack/src/Services/BookingService/          @andresgr3
+/WorkSpaceManager_FullStack/tests/BookingService.Tests/           @andresgr3
+/WorkSpaceManager_FullStack/src/Services/SpaceManagementService/  @andresgr3
+/WorkSpaceManager_FullStack/src/Services/Audit/                   @andresgr3
+/WorkSpaceManager_FullStack/src/Services/ApiGateway/              @andresgr3
+/WorkSpaceManager_FullStack/src/Shared/                           @andresgr3
+/WorkSpaceManager_FullStack/src/WebApp/                           @andresgr3
+/WorkSpaceManager_FullStack/src/MobileApp/                        @andresgr3
+/.github/                                                         @andresgr3
+/Dockerfile                                                       @andresgr3

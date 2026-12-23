@@ -1,39 +1,39 @@
-# Reorganizacion del repositorio para evolucionar el proyecto
+# Reorganización del repositorio para evolucionar el proyecto
 
-## 1a. Evitar acoplamiento entre entregables y permitir trabajo en paralelo
+## 1a. Evitar el acoplamiento entre entregables y trabajar en paralelo
 
-El repositorio es hoy un monorepo con todos los microservicios .NET, el frontend web
-(React) y la app movil (React Native) mezclados. Para separar responsabilidades sin
-romper el proyecto de un dia para otro se adopta un enfoque en dos pasos:
+El repositorio es un monorepo con cinco microservicios .NET, una capa `Shared`, una web en
+React y una app móvil en React Native. Se separan responsabilidades en dos pasos.
 
-- **Ahora (monorepo organizado por dominio):**
-  - Un directorio por componente desplegable de forma independiente
-    (`Services/Identity`, `Services/BookingService`, `Services/SpaceManagementService`,
-    `Services/Audit`, `Services/ApiGateway`, `Shared`, `WebApp`, `MobileApp`).
-  - **CODEOWNERS** por dominio: cada equipo revisa y aprueba su area, de modo que varias
-    personas trabajan en paralelo sin pisarse y las PR exigen el revisor correcto.
-  - **CI por rutas** (`paths-filter`): un cambio en un servicio solo dispara el build y las
-    pruebas de ese servicio, no de todo el repo. Asi el acoplamiento de la CI desaparece.
-  - Contratos de API y DTOs en `Shared`, versionados, para que los servicios dependan de un
-    contrato estable y no del codigo interno de otro.
+### Ahora: monorepo organizado por dominio (implementado)
 
-- **Objetivo (multi-repo por dominio):** cuando los equipos y los ciclos de vida diverjan,
-  cada componente se mueve a su propio repositorio (`wsm-identity`, `wsm-booking`, ...), con
-  sus permisos RBAC propios (critico para los datos sensibles) y una libreria compartida
-  publicada como paquete. El paso intermedio (monorepo con CODEOWNERS + CI por rutas) permite
-  llegar ahi sin un big-bang.
+| Mecanismo | Dónde | Efecto |
+|---|---|---|
+| Un directorio por entregable desplegable | `src/Services/*`, `src/Shared`, `src/WebApp`, `src/MobileApp`, `tests/*` | Límites claros entre componentes |
+| Propiedad por dominio | `.github/CODEOWNERS` | Cada PR pide la revisión del responsable del área |
+| CI por servicio | `ci.yml` (`dorny/paths-filter`) | Un cambio en un servicio solo construye, prueba y empaqueta **ese** servicio; un cambio en `Shared` reconstruye todos |
+| Imagen y versión por servicio | `Dockerfile`, `ci.yml`, `release.yml` | Cada servicio se publica y versiona por separado |
+| Contratos compartidos | `src/Shared/DTOs`, `src/Shared/Common` | Los servicios dependen de contratos, no del código interno de otros |
 
-## 1b. Acelerar la preparacion de versiones
+### Objetivo: polirepo por dominio (propuesta)
 
-- **Desarrollo en linea principal (trunk):** rama `main` siempre estable; cada cambio entra
-  por una rama corta y un Pull Request con la CI en verde.
-- **Versionado semantico (SemVer) por componente** y **tags** `componente-vX.Y.Z`: cada
-  release es una linea base coherente. Como cada componente se versiona y despliega por
-  separado, preparar una version nueva de un servicio no obliga a reconstruir los demas.
-- **Build once, promote:** el pipeline construye el artefacto una sola vez (imagen de
-  contenedor firmada) y promociona el **mismo** artefacto por DEV / PRE / PRO, lo que elimina
-  reconstrucciones y acelera la salida de versiones.
-- **Ramas de release** solo para los componentes que lo necesiten (p. ej. validacion larga);
-  el resto despliega desde `main`.
-- **Automatizacion de la nota de version y el tag** (changelog a partir de los commits), para
-  que publicar una version sea un paso del pipeline y no una tarea manual.
+Cuando los equipos y los ciclos de vida diverjan, cada servicio pasa a su propio repositorio
+(`wsm-identity`, `wsm-booking`, ...) con permisos propios, y `Shared` se publica como paquete
+NuGet versionado. Como la CI, las imágenes y las versiones ya son por servicio, la migración no
+obliga a rehacer la automatización.
+
+## 1b. Acelerar la preparación de versiones (implementado)
+
+- **Trunk-based development**: `master` siempre desplegable. Los cambios entran por ramas cortas y
+  PR que deben pasar la CI (`ci-ok`) y la revisión del code owner. Las PR se integran con merge
+  commit para conservar la trazabilidad, que también usa el lead time de DORA.
+- **Build once, promote**: la CI construye **una vez** la imagen de cada servicio afectado
+  (`ghcr.io/<owner>/wsm-<servicio>:sha-<commit>`). `deploy.yml` la promociona a `production`
+  retiquetando la misma imagen, sin recompilar, y guarda la anterior como `previous` para el
+  rollback.
+- **Versionado semántico por componente**: un tag `<servicio>-vX.Y.Z` (por ejemplo
+  `bookingservice-v1.1.0`) lanza `release.yml`, que etiqueta la imagen con la versión y crea la
+  GitHub Release con las notas generadas a partir de las PR desde la versión anterior **de ese
+  servicio**.
+- **Dependabot** (NuGet, npm y GitHub Actions) propone actualizaciones semanales como PR, que
+  pasan por la misma CI.

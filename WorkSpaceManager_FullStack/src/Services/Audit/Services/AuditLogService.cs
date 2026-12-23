@@ -42,15 +42,15 @@ public class AuditLogService : IAuditLogService
             _context.AuditLogs.Add(auditLog);
             await _context.SaveChangesAsync(cancellationToken);
 
-            _logger.LogInformation("Audit log created: {Action} on {Resource} by user {UserId}", 
-                request.Action, request.Resource, request.UserId);
+            _logger.LogInformation("Audit log created: {Action} on {Resource} by user {UserId}",
+                LogSanitizer.Clean(request.Action), LogSanitizer.Clean(request.Resource), request.UserId);
 
             return ApiResponse<AuditLogResponse>.SuccessResponse(MapToResponse(auditLog), "Audit log created successfully");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error creating audit log");
-            return ApiResponse<AuditLogResponse>.ErrorResponse("Failed to create audit log", ex.Message);
+            return ApiResponse<AuditLogResponse>.ErrorResponse("Failed to create audit log");
         }
     }
 
@@ -71,7 +71,7 @@ public class AuditLogService : IAuditLogService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error retrieving audit log {Id}", id);
-            return ApiResponse<AuditLogResponse>.ErrorResponse("Failed to retrieve audit log", ex.Message);
+            return ApiResponse<AuditLogResponse>.ErrorResponse("Failed to retrieve audit log");
         }
     }
 
@@ -171,7 +171,7 @@ public class AuditLogService : IAuditLogService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting audit statistics");
-            return ApiResponse<AuditStatisticsResponse>.ErrorResponse("Failed to get statistics", ex.Message);
+            return ApiResponse<AuditStatisticsResponse>.ErrorResponse("Failed to get statistics");
         }
     }
 
@@ -184,7 +184,7 @@ public class AuditLogService : IAuditLogService
                 .ToListAsync(cancellationToken);
 
             var count = logsToDelete.Count;
-            
+
             foreach (var log in logsToDelete)
             {
                 log.IsDeleted = true;
@@ -199,7 +199,7 @@ public class AuditLogService : IAuditLogService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error deleting audit logs");
-            return ApiResponse<bool>.ErrorResponse("Failed to delete audit logs", ex.Message);
+            return ApiResponse<bool>.ErrorResponse("Failed to delete audit logs");
         }
     }
 
@@ -219,8 +219,8 @@ public class AuditLogService : IAuditLogService
             IpAddress = auditLog.IpAddress,
             UserAgent = auditLog.UserAgent,
             DurationMs = auditLog.DurationMs,
-            Metadata = !string.IsNullOrEmpty(auditLog.Metadata) 
-                ? JsonSerializer.Deserialize<Dictionary<string, object>>(auditLog.Metadata) 
+            Metadata = !string.IsNullOrEmpty(auditLog.Metadata)
+                ? JsonSerializer.Deserialize<Dictionary<string, object>>(auditLog.Metadata)
                 : null,
             CreatedAt = auditLog.CreatedAt
         };
